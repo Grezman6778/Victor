@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>لعبة 5 في صف - المستوى الصعب</title>
+    <style>
+        :root {
+            --bg-color: #1a1a2e;
+            --grid-color: #16213e;
+            --player-color: #ffffff;
+            --bot-color: #000000;
+            --accent-color: #e94560;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, sans-serif;
+            background-color: var(--bg-color);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+            color: #fff;
+        }
+
+        .status {
+            margin-bottom: 20px;
+            font-size: 1.5rem;
+            text-shadow: 0 0 10px rgba(233, 69, 96, 0.5);
+            height: 40px;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(10, 45px);
+            grid-template-rows: repeat(10, 45px);
+            gap: 3px;
+            background-color: #0f3460;
+            padding: 10px;
+            border-radius: 8px;
+            box-shadow: 0 0 30px rgba(0,0,0,0.5);
+        }
+
+        .cell {
+            width: 45px;
+            height: 45px;
+            background-color: var(--grid-color);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            border-radius: 4px;
+            position: relative;
+        }
+
+        .cell:hover { background-color: #1f4068; }
+
+        .disc {
+            width: 35px;
+            height: 35px;
+            border-radius: 50%;
+            animation: grow 0.18s ease-out;
+            transition: transform 0.12s ease, box-shadow 0.12s ease;
+        }
+
+        @keyframes grow { from { transform: scale(0); } to { transform: scale(1); } }
+
+        .player { background: radial-gradient(circle at 30% 30%, #fff, #ccc); box-shadow: 0 0 10px #fff; }
+        .bot { background: radial-gradient(circle at 30% 30%, #444, #000); box-shadow: 0 0 10px #000; }
+
+        .win { box-shadow: 0 0 18px 4px gold !important; transform: scale(1.06) !important; }
+
+        .reset-btn {
+            margin-top: 30px;
+            padding: 12px 30px;
+            font-size: 1.1rem;
+            cursor: pointer;
+            background-color: var(--accent-color);
+            color: white;
+            border: none;
+            border-radius: 5px;
+            font-weight: bold;
+        }
+
+        @media (max-width: 500px) {
+            .grid { grid-template-columns: repeat(10, 32px); grid-template-rows: repeat(10, 32px); }
+            .cell { width: 32px; height: 32px; }
+            .disc { width: 25px; height: 25px; }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="status" id="status" role="status" aria-live="polite">ابدأ اللعب!</div>
+    <div class="grid" id="board" aria-label="لوحة اللعبة 10 في 10" tabindex="0"></div>
+    <button class="reset-btn" id="resetBtn">إعادة التحدي</button>
+
+    <script>
+        const SIZE = 10;
+        let board = [];
+        let gameOver = false;
+        const boardElement = document.getElementById('board');
+        const statusEl = document.getElementById('status');
+
+        function initGame() {
+            board = Array(SIZE).fill(null).map(() => Array(SIZE).fill(null));
+            boardElement.innerHTML = '';
+            gameOver = false;
+            statusEl.innerText = "دورك (الأبيض)";
+
+            for (let r = 0; r < SIZE; r++) {
+                for (let c = 0; c < SIZE; c++) {
+                    const cell = document.createElement('div');
+                    cell.className = 'cell';
+                    cell.dataset.r = String(r);
+                    cell.dataset.c = String(c);
+                    cell.tabIndex = 0;
+                    cell.setAttribute('role', 'button');
+                    cell.setAttribute('aria-label', `خانة ${r+1}، ${c+1}`);
+                    cell.addEventListener('click', () => playerMove(r, c));
+                    // keyboard support: Enter/Space to place
+                    cell.addEventListener('keydown', (e) => {
+                        if ((e.key === 'Enter' || e.key === ' ') && !gameOver) {
+                            e.preventDefault();
+                            playerMove(r, c);
+                        }
+                    });
+                    boardElement.appendChild(cell);
+                }
+            }
+        }
+
+        function playerMove(r, c) {
+            if (gameOver || board[r][c]) return;
+            makeMove(r, c, 'player');
+            const winCoords = findWinCoords(r, c, 'player');
+            if (winCoords) return endGame("ممتاز! لقد هزمت البوت 🏆", winCoords);
+
+            if (isBoardFull()) return endGame("تعادل!");
+
+            statusEl.innerText = "البوت يفكر...";
+            setTimeout(smartBotMove, 400);
+        }
+
+        function makeMove(r, c, type) {
+            board[r][c] = type;
+            const idx = r * SIZE + c;
+            const disc = document.createElement('div');
+            disc.className = `disc ${type}`;
+            disc.setAttribute('aria-hidden', 'true');
+            boardElement.children[idx].appendChild(disc);
+        }
+
+        // Utility: check full board
+        function isBoardFull() {
+            for (let r = 0; r < SIZE; r++) for (let c = 0; c < SIZE; c++) if (!board[r][c]) return false;
+            return true;
+        }
+
+        // --- محرك الذكاء الاصطناعي ---
+        function smartBotMove() {
+            if (gameOver) return;
+
+            // 1) If bot can win immediately, take that move.
+            for (let r = 0; r < SIZE; r++) {
+                for (let c = 0; c < SIZE; c++) {
+                    if (!board[r][c]) {
+                        if (evaluateCell(r, c, 'bot') >= 100000) {
+                            makeMove(r, c, 'bot');
+                            const winCoords = findWinCoords(r, c, 'bot');
+                            if (winCoords) return endGame("لقد فاز البوت! حاول مرة أخرى 🤖", winCoords);
+                            statusEl.innerText = "دورك (الأبيض)";
+                            return;
+                        }
+                    }
+                }
+            }
+
+            // 2) If player has an immediate winning move, block it.
+            for (let r = 0; r < SIZE; r++) {
+                for (let c = 0; c < SIZE; c++) {
+                    if (!board[r][c]) {
+                        if (evaluateCell(r, c, 'player') >= 100000) {
+                            makeMove(r, c, 'bot');
+                            if (findWinCoords(r, c, 'bot')) return endGame("لقد فاز البوت! حاول مرة أخرى 🤖", findWinCoords(r, c, 'bot'));
+                            statusEl.innerText = "دورك (الأبيض)";
+                            return;
+                        }
+                    }
+                }
+            }
+
+            // 3) Otherwise choose best heuristic move
+            let bestScore = -Infinity;
+            let move = {r: 0, c: 0};
+
+            for (let r = 0; r < SIZE; r++) {
+                for (let c = 0; c < SIZE; c++) {
+                    if (!board[r][c]) {
+                        let score = calculateScore(r, c);
+                        if (score > bestScore) {
+                            bestScore = score;
+                            move = {r, c};
+                        }
+                    }
+                }
+            }
+
+            makeMove(move.r, move.c, 'bot');
+            const botWin = findWinCoords(move.r, move.c, 'bot');
+            if (botWin) return endGame("لقد فاز البوت! حاول مرة أخرى 🤖", botWin);
+            if (isBoardFull()) return endGame("تعادل!");
+            statusEl.innerText = "دورك (الأبيض)";
+        }
+
+        function calculateScore(r, c) {
+            // البوت يقيم الخانة بناءً على: مدى قوتها لهجومه + مدى أهميتها لصد اللاعب
+            return evaluateCell(r, c, 'bot') * 1.1 + evaluateCell(r, c, 'player');
+        }
+
+        function evaluateCell(r, c, player) {
+            let totalScore = 0;
+            const dirs = [[0,1],[1,0],[1,1],[1,-1]];
+
+            dirs.forEach(([dr, dc]) => {
+                let count = 1; // counting the potential piece at (r,c)
+                let openEnds = 0;
+
+                // فحص الاتجاهين
+                [1, -1].forEach(side => {
+                    let curR = r + dr * side;
+                    let curC = c + dc * side;
+                    while (curR >= 0 && curR < SIZE && curC >= 0 && curC < SIZE && board[curR][curC] === player) {
+                        count++;
+                        curR += dr * side;
+                        curC += dc * side;
+                    }
+                    if (curR >= 0 && curR < SIZE && curC >= 0 && curC < SIZE && board[curR][curC] === null) {
+                        openEnds++;
+                    }
+                });
+
+                // توزيع النقاط
+                if (count >= 5) totalScore += 100000; // فوز مؤكد
+                else if (count === 4) totalScore += (openEnds === 2 ? 10000 : 2000);
+                else if (count === 3) totalScore += (openEnds === 2 ? 1000 : 200);
+                else if (count === 2) totalScore += (openEnds === 2 ? 100 : 20);
+            });
+            return totalScore;
+        }
+
+        // --- فحص الفوز الذي يعيد إحداثيات الخمسة الفائزة ---
+        function findWinCoords(r, c, p) {
+            const dirs = [[0,1],[1,0],[1,1],[1,-1]];
+            for (const [dr, dc] of dirs) {
+                let coords = [[r, c]];
+                // search positive direction
+                let nr = r + dr, nc = c + dc;
+                while (nr >= 0 && nr < SIZE && nc >= 0 && nc < SIZE && board[nr][nc] === p) {
+                    coords.push([nr, nc]);
+                    nr += dr; nc += dc;
+                }
+                // search negative direction
+                nr = r - dr; nc = c - dc;
+                while (nr >= 0 && nr < SIZE && nc >= 0 && nc < SIZE && board[nr][nc] === p) {
+                    coords.unshift([nr, nc]);
+                    nr -= dr; nc -= dc;
+                }
+                if (coords.length >= 5) {
+                    // return exactly the contiguous 5 (or more) in the central segment that includes (r,c)
+                    // If there are more than 5, return the 5 that include the placed cell (prefer centered slice)
+                    if (coords.length === 5) return coords;
+                    // if longer than 5, choose the slice of length 5 that contains the index of (r,c)
+                    const idxOfPlaced = coords.findIndex(([ar, ac]) => ar === r && ac === c);
+                    let start = Math.max(0, idxOfPlaced - 2);
+                    if (start + 5 > coords.length) start = coords.length - 5;
+                    return coords.slice(start, start + 5);
+                }
+            }
+            return null;
+        }
+
+        function endGame(message, winningCoords = null) {
+            gameOver = true;
+            statusEl.innerText = message;
+            if (winningCoords && Array.isArray(winningCoords)) {
+                // highlight winning discs
+                winningCoords.forEach(([r, c]) => {
+                    const idx = r * SIZE + c;
+                    const cell = boardElement.children[idx];
+                    if (cell && cell.firstChild) cell.firstChild.classList.add('win');
+                });
+            }
+        }
+
+        document.getElementById('resetBtn').addEventListener('click', resetGame);
+
+        function resetGame() { initGame(); }
+        initGame();
+    </script>
+</body>
+</html>
